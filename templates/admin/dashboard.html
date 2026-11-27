@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}관리자 - {% endblock %}
+{% block body_class %}admin{% endblock %}
+{% block content %}
+{% include 'admin/_nav.html' %}
+<h1>관리자 대시보드</h1>
+
+<section class="panel">
+  <h2 class="panel-title">종목별 현황</h2>
+  <div class="table-scroll">
+  <table class="stats">
+    <thead><tr><th class="l">종목</th><th>참가</th><th>진행 상황</th><th>결과 입력</th><th>일정 미정</th><th></th></tr></thead>
+    <tbody>
+    {% for item in events %}
+      <tr>
+        <td class="l"><b>{{ SPORT_ICONS[item.ev.sport] }} {{ item.ev.name }}</b></td>
+        <td>{{ item.parts }}</td>
+        <td>{% if item.status.champion %}🏆 {{ item.status.champion.name }}{% else %}{{ item.status.text }}{% endif %}</td>
+        <td>{{ item.done }} / {{ item.total }}</td>
+        <td>{{ item.unscheduled or '-' }}</td>
+        <td><a class="btn small" href="{{ url_for('admin.event', event_id=item.ev.id) }}">관리</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">결과 입력 대기 <small>(대진이 확정된 경기)</small></h2>
+  {% if pending %}
+  <div class="table-scroll">
+  <table class="stats">
+    <thead><tr><th class="l">일시</th><th class="l">종목</th><th>라운드</th><th class="l">대진</th><th></th></tr></thead>
+    <tbody>
+    {% for m in pending %}
+      <tr class="{{ 'overdue' if m.scheduled_at and m.scheduled_at < now }}">
+        <td class="l">{{ m.scheduled_at|kshort }}{% if m.scheduled_at and m.scheduled_at < now %} <span class="badge badge-warn">결과 미입력</span>{% endif %}</td>
+        <td class="l">{{ m.event.short_name }}</td>
+        <td>{{ m.round_label }}</td>
+        <td class="l">{{ m.p1.name }} vs {{ m.p2.name }}</td>
+        <td><a class="btn small primary" href="{{ url_for('admin.match', match_id=m.id) }}">결과 입력</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty">결과를 기다리는 경기가 없습니다.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2 class="panel-title">리그 정보</h2>
+  <form method="post" action="{{ url_for('admin.settings') }}" class="form inline">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>리그 이름<input name="league_name" value="{{ settings.league_name }}" required></label>
+    <label>시즌<input name="season" value="{{ settings.season }}" size="8"></label>
+    <button class="btn">저장</button>
+  </form>
+</section>
+{% endblock %}

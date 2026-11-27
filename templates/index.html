@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui with context %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">{{ settings.season }} 시즌</p>
+    <h1>{{ settings.league_name }}</h1>
+    <p class="hero-sub">배드민턴 · 풋살 토너먼트 일정과 결과를 한눈에 확인하세요.</p>
+  </div>
+</section>
+
+<section class="event-cards">
+  {% for item in events %}
+  <a class="event-card sport-{{ item.ev.sport }}" href="{{ url_for('public.event', event_id=item.ev.id) }}">
+    <div class="ec-top">
+      <span class="ec-icon">{{ SPORT_ICONS[item.ev.sport] }}</span>
+      <span class="ec-sport">{{ SPORT_NAMES[item.ev.sport] }}</span>
+    </div>
+    <h2>{{ item.ev.short_name }}</h2>
+    <p class="ec-meta">{{ item.count }}{{ '팀' if item.ev.sport == 'futsal' else '명' }} 참가</p>
+    {% if item.status.champion %}
+      <p class="ec-status champion">🏆 우승 · <b>{{ item.status.champion.name }}</b></p>
+    {% else %}
+      <p class="ec-status">{{ item.status.text }}</p>
+    {% endif %}
+  </a>
+  {% endfor %}
+</section>
+
+<div class="two-col">
+  <section class="panel">
+    <div class="panel-head"><h2>다가오는 경기</h2><a href="{{ url_for('public.schedule') }}">전체 일정</a></div>
+    {% for m in upcoming %}{{ ui.match_card(m, show_date=True) }}
+    {% else %}<p class="empty">예정된 경기가 없습니다.</p>{% endfor %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>최근 결과</h2><a href="{{ url_for('public.schedule') }}">전체 결과</a></div>
+    {% for m in recent %}{{ ui.match_card(m, show_date=True) }}
+    {% else %}<p class="empty">아직 끝난 경기가 없습니다.</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

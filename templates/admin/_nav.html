@@ -1,0 +1,13 @@
+<div class="admin-bar">
+  <nav>
+    <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if request.endpoint == 'admin.dashboard' }}">대시보드</a>
+    {% for e in nav_events %}
+      <a href="{{ url_for('admin.event', event_id=e.id) }}"
+         class="{{ 'on' if ev is defined and ev and ev.id == e.id }}">{{ SPORT_ICONS[e.sport] }} {{ e.short_name }}</a>
+    {% endfor %}
+  </nav>
+  <form method="post" action="{{ url_for('admin.logout') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button class="btn small ghost">로그아웃</button>
+  </form>
+</div>

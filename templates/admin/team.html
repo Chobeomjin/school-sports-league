@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}{{ team.name }} 선수 명단 - {% endblock %}
+{% block body_class %}admin{% endblock %}
+{% block content %}
+{% include 'admin/_nav.html' %}
+<a class="back" href="{{ url_for('admin.event', event_id=ev.id) }}">← {{ ev.name }} 관리</a>
+<h1>{{ team.name }} 선수 명단</h1>
+
+<section class="panel">
+  {% if players %}
+  <table class="stats">
+    <thead><tr><th>번호</th><th class="l">이름</th><th></th></tr></thead>
+    <tbody>
+    {% for p in players %}
+      <tr><td>{{ p.number or '-' }}</td><td class="l">{{ p.name }}</td>
+        <td><form method="post" action="{{ url_for('admin.delete_player', player_id=p.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn small danger" onclick="return confirm('{{ p.name }} 선수를 삭제할까요?')">삭제</button>
+        </form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">등록된 선수가 없습니다. 득점자 기록을 하려면 선수를 등록하세요.</p>{% endif %}
+
+  <form method="post" action="{{ url_for('admin.add_players', team_id=team.id) }}" class="form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>선수 추가 <small>한 줄에 한 명 · "등번호 이름" 또는 "이름"</small>
+      <textarea name="players" rows="6" placeholder="7 홍길동&#10;10 김철수&#10;이영희"></textarea></label>
+    <button class="btn">추가</button>
+  </form>
+</section>
+{% endblock %}

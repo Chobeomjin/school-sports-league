@@ -1,0 +1,142 @@
+{% extends 'base.html' %}
+{% block title %}{{ ev.name }} 관리 - {% endblock %}
+{% block body_class %}admin{% endblock %}
+{% block content %}
+{% include 'admin/_nav.html' %}
+<div class="page-head">
+  <h1>{{ SPORT_ICONS[ev.sport] }} {{ ev.name }}</h1>
+  <a class="btn ghost" href="{{ url_for('public.event', event_id=ev.id) }}">공개 화면 보기 →</a>
+</div>
+
+<ol class="steps">
+  <li class="{{ 'done' if parts|length >= 2 }}">① 참가{{ '팀' if ev.sport == 'futsal' else '자' }} 등록</li>
+  <li class="{{ 'done' if has_bracket }}">② 대진표 생성</li>
+  <li>③ 일정 입력</li>
+  <li>④ 경기 후 결과 입력</li>
+</ol>
+
+{# ── 참가자 ── #}
+<section class="panel">
+  <h2 class="panel-title">① 참가{{ '팀' if ev.sport == 'futsal' else '자' }} ({{ parts|length }})</h2>
+  {% if parts %}
+  <div class="plist">
+    <div class="prow phead">
+      <span>이름</span><span>{{ '비고' if ev.sport == 'futsal' else '학반' }}</span><span>시드</span><span></span>
+    </div>
+    {% for p in parts %}
+    <form class="prow" method="post" action="{{ url_for('admin.update_participant', pid=p.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input name="name" value="{{ p.name }}" required aria-label="이름">
+      <input name="affiliation" value="{{ p.affiliation }}" aria-label="학반" placeholder="예: 2학년 3반">
+      <input name="seed" value="{{ p.seed or '' }}" inputmode="numeric" aria-label="시드" placeholder="-"
+             {{ 'readonly' if has_bracket }}>
+      <span class="prow-actions">
+        <button class="btn small">저장</button>
+        {% if ev.sport == 'futsal' %}
+          <a class="btn small ghost" href="{{ url_for('admin.team', team_id=p.id) }}">선수 {{ p.players }}명</a>
+        {% endif %}
+        {% if not has_bracket %}
+        <button class="btn small danger" formaction="{{ url_for('admin.delete_participant', pid=p.id) }}"
+                onclick="return confirm('{{ p.name }}을(를) 삭제할까요?')">삭제</button>
+        {% endif %}
+      </span>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if not has_bracket %}
+  <form method="post" action="{{ url_for('admin.add_participants', event_id=ev.id) }}" class="form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>한꺼번에 추가 <small>한 줄에 하나씩{% if ev.sport == 'badminton' %} · "이름, 학반" 형식{% else %} · 팀 이름{% endif %}</small>
+      <textarea name="names" rows="5" placeholder="{{ '김민준, 2학년 3반&#10;이서준, 1학년 5반' if ev.sport == 'badminton' else '1학년 1반&#10;2학년 3반' }}"></textarea>
+    </label>
+    <button class="btn">추가</button>
+  </form>
+  {% else %}
+  <p class="hint">대진표가 만들어져 있어 참가자 추가·삭제와 시드 변경은 잠겨 있습니다. 이름·학반 수정은 가능합니다.</p>
+  {% endif %}
+</section>
+
+{# ── 대진표 ── #}
+<section class="panel">
+  <h2 class="panel-title">② 대진표</h2>
+  {% if has_bracket %}
+    <p>대진표가 만들어져 있습니다. <a href="{{ url_for('public.event', event_id=ev.id) }}">대진표 보기</a>
+      {% if ev.third_place %}· 3·4위전 포함{% endif %}</p>
+    <form method="post" action="{{ url_for('admin.delete_bracket', event_id=ev.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn small danger" onclick="return confirm('대진표와 일정을 모두 삭제할까요? (결과가 있으면 삭제되지 않습니다)')">대진표 삭제</button>
+    </form>
+  {% elif parts|length >= 2 %}
+    <p>{{ parts|length }}{{ '팀' if ev.sport == 'futsal' else '명' }} → <b>{{ size }}강</b> 대진
+      {% if byes %}· 시드 상위 <b>{{ byes }}{{ '팀' if ev.sport == 'futsal' else '명' }}</b>이 첫 라운드 부전승{% endif %}</p>
+    <p class="hint">시드 번호를 준 참가자는 표준 시드 자리(1·2번 시드는 결승에서 만나도록)에 배치되고, 나머지는 추첨합니다.
+      시드를 하나도 주지 않으면 전원 추첨입니다.</p>
+    <form method="post" action="{{ url_for('admin.generate_bracket', event_id=ev.id) }}" class="form inline">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="check"><input type="checkbox" name="randomize" value="1" checked> 시드 없는 참가자 무작위 추첨</label>
+      <label class="check"><input type="checkbox" name="third_place" value="1" {{ 'checked' if ev.sport == 'futsal' }}> 3·4위전 포함</label>
+      <button class="btn primary">대진표 만들기</button>
+    </form>
+  {% else %}
+    <p class="empty">참가자를 2명(팀) 이상 등록하면 대진표를 만들 수 있습니다.</p>
+  {% endif %}
+</section>
+
+{# ── 일정·결과 ── #}
+{% if matches %}
+<section class="panel" id="schedule">
+  <h2 class="panel-title">③ 일정 · ④ 결과</h2>
+  <form method="post" action="{{ url_for('admin.save_schedule', event_id=ev.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="table-scroll">
+    <table class="stats sched">
+      <thead><tr><th>라운드</th><th class="l">대진</th><th class="l">일시</th><th class="l">장소</th><th>결과</th><th></th></tr></thead>
+      <tbody>
+      {% for m in matches %}
+        <tr>
+          <td>{{ m.round_label }}</td>
+          <td class="l">{{ m.p1.name if m.p1 else '미정' }} <span class="muted">vs</span> {{ m.p2.name if m.p2 else '미정' }}</td>
+          <td class="l"><input type="datetime-local" name="when_{{ m.id }}" value="{{ m.scheduled_at or '' }}"></td>
+          <td class="l"><input name="venue_{{ m.id }}" value="{{ m.venue }}" placeholder="장소" size="12"></td>
+          <td>
+            {% if m.status == 'completed' %}
+              <span class="badge badge-done">
+              {% if m.walkover %}기권승{% elif m.sport == 'badminton' %}{{ m.g1 }}:{{ m.g2 }}{% else %}{{ m.score1 }}:{{ m.score2 }}{% if m.pk1 is not none %} (PK {{ m.pk1 }}:{{ m.pk2 }}){% endif %}{% endif %}
+              </span>
+            {% else %}-{% endif %}
+          </td>
+          <td>{% if m.ready %}<a class="btn small {{ 'primary' if m.status != 'completed' }}" href="{{ url_for('admin.match', match_id=m.id) }}">{{ '수정' if m.status == 'completed' else '결과 입력' }}</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button class="btn primary">일정 저장</button>
+  </form>
+</section>
+{% endif %}
+
+{# ── 종목 설정 ── #}
+<section class="panel">
+  <h2 class="panel-title">종목 설정</h2>
+  <form method="post" action="{{ url_for('admin.event_settings', event_id=ev.id) }}" class="form inline">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>종목 이름<input name="name" value="{{ ev.name }}" required></label>
+    <label>메뉴 이름<input name="short_name" value="{{ ev.short_name }}" required size="10"></label>
+    {% if ev.sport == 'badminton' %}
+      <label>승리 조건
+        <select name="games_to_win">
+          {% for v, t in [(1, '단판'), (2, '3게임 2선승'), (3, '5게임 3선승')] %}
+            <option value="{{ v }}" {{ 'selected' if ev.games_to_win == v }}>{{ t }}</option>
+          {% endfor %}
+        </select></label>
+      <label>게임 점수<input name="points_per_game" value="{{ ev.points_per_game }}" inputmode="numeric" size="4"></label>
+      <label>최대 점수(듀스)<input name="max_points" value="{{ ev.max_points }}" inputmode="numeric" size="4"></label>
+    {% endif %}
+    <button class="btn">저장</button>
+  </form>
+  {% if ev.sport == 'badminton' %}<p class="hint">현재 규칙: {{ rule_text }}. 학교 사정에 맞게 25점 단판 등으로 바꿀 수 있고, 결과 입력 시 이 규칙으로 점수를 검사합니다. 최대 점수를 게임 점수와 같게 하면 듀스 없이 끝납니다.</p>{% endif %}
+</section>
+{% endblock %}

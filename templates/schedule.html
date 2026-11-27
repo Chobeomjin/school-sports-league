@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui with context %}
+{% block title %}일정·결과 - {% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>일정·결과</h1>
+  <div class="seg">
+    <a href="{{ url_for('public.schedule') }}" class="{{ 'on' if not sport }}">전체</a>
+    <a href="{{ url_for('public.schedule', sport='badminton') }}" class="{{ 'on' if sport == 'badminton' }}">🏸 배드민턴</a>
+    <a href="{{ url_for('public.schedule', sport='futsal') }}" class="{{ 'on' if sport == 'futsal' }}">⚽ 풋살</a>
+  </div>
+</div>
+
+{% if days %}
+  <nav class="day-jump">
+    {% for day in days %}
+      <a href="#d-{{ day or 'tbd' }}" class="{{ 'today' if day == today }} {{ 'past' if day and day < today }}">
+        {{ (day ~ 'T00:00')|kdate if day else '미정' }}</a>
+    {% endfor %}
+  </nav>
+  {% for day, matches in days.items() %}
+  <section class="day" id="d-{{ day or 'tbd' }}">
+    <h2 class="day-title">
+      {{ (day ~ 'T00:00')|kdate if day else '날짜 미정' }}
+      {% if day == today %}<span class="badge badge-today">오늘</span>{% endif %}
+    </h2>
+    {% for m in matches %}{{ ui.match_card(m) }}{% endfor %}
+  </section>
+  {% endfor %}
+{% else %}
+  <p class="empty">등록된 경기가 없습니다. 관리자 페이지에서 대진표를 만들어 주세요.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,74 @@
+{% macro pname(p, empty='미정') -%}
+  {%- if p -%}{{ p.name }}{%- else -%}<span class="tbd">{{ empty }}</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro score_detail(m) -%}
+  {%- if m.status == 'completed' and not m.walkover -%}
+    {%- if m.sport == 'badminton' -%}
+      {%- for g in m.games %}<span class="gs">{{ g.score1 }}-{{ g.score2 }}</span>{% endfor -%}
+    {%- else -%}
+      {%- if m.pk1 is not none %}<span class="gs">승부차기 {{ m.pk1 }}:{{ m.pk2 }}</span>
+      {%- elif m.extra_time %}<span class="gs">연장</span>{% endif -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endmacro %}
+
+{# 경기 카드 한 줄 #}
+{% macro match_card(m, show_event=True, show_date=False) %}
+<a class="match {{ 'done' if m.status == 'completed' }}" href="{{ url_for('public.match', match_id=m.id) }}">
+  <div class="match-time">
+    {% if show_date %}<span class="d">{{ m.scheduled_at|kshort }}</span>
+    {% else %}<span class="t">{{ m.scheduled_at|ktime or '미정' }}</span>{% endif %}
+    {% if m.venue %}<span class="v">{{ m.venue }}</span>{% endif %}
+  </div>
+  <div class="match-main">
+    <div class="match-tags">
+      {% if show_event %}<span class="tag tag-{{ m.sport }}">{{ SPORT_ICONS[m.sport] }} {{ m.event.short_name }}</span>{% endif %}
+      <span class="round">{{ m.round_label }}</span>
+    </div>
+    <div class="versus">
+      <div class="side left {{ 'win' if m.winner_side == 1 }} {{ 'lose' if m.winner_side == 2 }}">
+        <span class="nm">{{ pname(m.p1) }}</span>
+        {% if m.p1 and m.p1.affiliation %}<span class="aff">{{ m.p1.affiliation }}</span>{% endif %}
+      </div>
+      <div class="sc">
+        {% if m.status == 'completed' %}
+          {% if m.walkover %}<span class="wo">기권</span>
+          {% elif m.sport == 'badminton' %}<b>{{ m.g1 }}</b><i>:</i><b>{{ m.g2 }}</b>
+          {% else %}<b>{{ m.score1 }}</b><i>:</i><b>{{ m.score2 }}</b>{% endif %}
+        {% else %}<span class="vs">VS</span>{% endif %}
+      </div>
+      <div class="side right {{ 'win' if m.winner_side == 2 }} {{ 'lose' if m.winner_side == 1 }}">
+        <span class="nm">{{ pname(m.p2) }}</span>
+        {% if m.p2 and m.p2.affiliation %}<span class="aff">{{ m.p2.affiliation }}</span>{% endif %}
+      </div>
+    </div>
+    {% set detail = score_detail(m) %}
+    {% if detail|trim %}<div class="detail">{{ detail }}</div>{% endif %}
+  </div>
+  <div class="match-state">
+    {% if m.status == 'completed' %}<span class="badge badge-done">종료</span>
+    {% else %}<span class="badge">예정</span>{% endif %}
+  </div>
+</a>
+{% endmacro %}
+
+{# 대진표 한 칸의 한 줄 #}
+{% macro bracket_line(m, side) %}
+  {% set p = m.p1 if side == 1 else m.p2 %}
+  <div class="b-p {{ 'win' if m.winner_side == side }} {{ 'lose' if m.winner_side and m.winner_side != side }}">
+    <span class="nm">
+      {%- if p %}{% if p.seed %}<em class="seed">{{ p.seed }}</em>{% endif %}{{ p.name }}
+      {%- elif m.status == 'bye' %}<span class="tbd">BYE</span>
+      {%- else %}<span class="tbd">미정</span>{% endif -%}
+    </span>
+    <span class="sc">
+      {%- if m.status == 'completed' -%}
+        {%- if m.walkover -%}{{ '승' if m.winner_side == side else '기권' }}
+        {%- elif m.sport == 'badminton' -%}{{ m.g1 if side == 1 else m.g2 }}
+        {%- else -%}{{ m.score1 if side == 1 else m.score2 }}{% if m.pk1 is not none %}<small>({{ m.pk1 if side == 1 else m.pk2 }})</small>{% endif %}
+        {%- endif -%}
+      {%- endif -%}
+    </span>
+  </div>
+{% endmacro %}

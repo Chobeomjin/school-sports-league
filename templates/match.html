@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui with context %}
+{% block title %}{{ m.event.short_name }} {{ m.round_label }} - {% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('public.event', event_id=m.event_id) }}">← {{ m.event.name }} 대진표</a>
+
+<section class="scoreboard sport-{{ m.sport }}">
+  <div class="sb-meta">
+    <span class="tag tag-{{ m.sport }}">{{ SPORT_ICONS[m.sport] }} {{ m.event.short_name }}</span>
+    <span>{{ m.round_label }}</span>
+    <span>{{ m.scheduled_at|kshort }}</span>
+    {% if m.venue %}<span>{{ m.venue }}</span>{% endif %}
+  </div>
+  <div class="sb-main">
+    <div class="sb-side {{ 'win' if m.winner_side == 1 }}">
+      <div class="sb-name">{{ ui.pname(m.p1) }}</div>
+      {% if m.p1 and m.p1.affiliation %}<div class="aff">{{ m.p1.affiliation }}</div>{% endif %}
+    </div>
+    <div class="sb-score">
+      {% if m.status == 'completed' %}
+        {% if m.walkover %}<span class="wo">기권승</span>
+        {% elif m.sport == 'badminton' %}{{ m.g1 }}<i>:</i>{{ m.g2 }}
+        {% else %}{{ m.score1 }}<i>:</i>{{ m.score2 }}{% endif %}
+      {% else %}<span class="vs">VS</span>{% endif %}
+      <div class="sb-state">
+        {% if m.status == 'completed' %}경기 종료{% if m.extra_time %} · 연장{% endif %}
+          {% if m.pk1 is not none %} · 승부차기 {{ m.pk1 }}:{{ m.pk2 }}{% endif %}
+        {% else %}경기 예정{% endif %}
+      </div>
+    </div>
+    <div class="sb-side {{ 'win' if m.winner_side == 2 }}">
+      <div class="sb-name">{{ ui.pname(m.p2) }}</div>
+      {% if m.p2 and m.p2.affiliation %}<div class="aff">{{ m.p2.affiliation }}</div>{% endif %}
+    </div>
+  </div>
+</section>
+
+{% if m.status == 'completed' and not m.walkover %}
+  {% if m.sport == 'badminton' %}
+  <section class="panel">
+    <h2 class="panel-title">게임별 점수</h2>
+    <table class="stats games">
+      <thead><tr><th class="l">선수</th>{% for g in m.games %}<th>{{ g.game_no }}게임</th>{% endfor %}<th>게임</th></tr></thead>
+      <tbody>
+        <tr class="{{ 'top' if m.winner_side == 1 }}"><td class="l"><b>{{ m.p1.name }}</b></td>
+          {% for g in m.games %}<td class="{{ 'won' if g.score1 > g.score2 }}">{{ g.score1 }}</td>{% endfor %}
+          <td><b>{{ m.g1 }}</b></td></tr>
+        <tr class="{{ 'top' if m.winner_side == 2 }}"><td class="l"><b>{{ m.p2.name }}</b></td>
+          {% for g in m.games %}<td class="{{ 'won' if g.score2 > g.score1 }}">{{ g.score2 }}</td>{% endfor %}
+          <td><b>{{ m.g2 }}</b></td></tr>
+      </tbody>
+    </table>
+  </section>
+  {% else %}
+  <section class="panel">
+    <h2 class="panel-title">경기 기록</h2>
+    {% if goals or cards %}
+    <ul class="timeline">
+      {% set items = [] %}
+      {% for g in goals %}{% set _ = items.append(('goal', g.minute if g.minute is not none else 999, g)) %}{% endfor %}
+      {% for c in cards %}{% set _ = items.append(('card', c.minute if c.minute is not none else 999, c)) %}{% endfor %}
+      {% for kind, order, x in items|sort(attribute='1') %}
+        {% set left = x.participant_id == m.p1_id %}
+        <li class="{{ 'left' if left else 'right' }}">
+          <span class="min">{{ x.minute ~ "'" if x.minute is not none else '-' }}</span>
+          <span class="ev">
+            {% if kind == 'goal' %}
+              ⚽ <b>{{ x.scorer_name or '득점자 미상' }}</b>{% if x.own_goal %} <small>(자책골)</small>{% endif %}
+              {% if x.assist_name %}<small>도움 {{ x.assist_name }}</small>{% endif %}
+            {% else %}
+              <span class="{{ 'card-y' if x.color == 'yellow' else 'card-r' }}"></span>
+              <b>{{ x.player_name or '-' }}</b> <small>{{ '경고' if x.color == 'yellow' else '퇴장' }}</small>
+            {% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="empty">득점·카드 기록이 없습니다.</p>{% endif %}
+  </section>
+  {% endif %}
+{% endif %}
+
+{% if m.note %}<section class="panel"><h2 class="panel-title">비고</h2><p>{{ m.note }}</p></section>{% endif %}
+{% if is_admin %}<p><a class="btn" href="{{ url_for('admin.match', match_id=m.id) }}">이 경기 결과 입력/수정</a></p>{% endif %}
+{% endblock %}

@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+{% block title %}결과 입력 - {% endblock %}
+{% block body_class %}admin{% endblock %}
+{% block content %}
+{% include 'admin/_nav.html' %}
+<a class="back" href="{{ url_for('admin.event', event_id=ev.id) }}#schedule">← {{ ev.name }} 관리</a>
+<div class="page-head">
+  <h1>{{ ev.short_name }} {{ m.round_label }}</h1>
+  <a class="btn ghost" href="{{ url_for('public.match', match_id=m.id) }}">공개 화면 보기 →</a>
+</div>
+<p class="vs-title"><b>{{ m.p1.name if m.p1 else '미정' }}</b> <span class="muted">vs</span> <b>{{ m.p2.name if m.p2 else '미정' }}</b>
+  {% if m.status == 'completed' %}<span class="badge badge-done">결과 입력됨</span>{% endif %}</p>
+
+<section class="panel">
+  <h2 class="panel-title">일정</h2>
+  <form method="post" action="{{ url_for('admin.match_schedule', match_id=m.id) }}" class="form inline">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>일시<input type="datetime-local" name="when" value="{{ m.scheduled_at or '' }}"></label>
+    <label>장소<input name="venue" value="{{ m.venue }}" placeholder="예: 체육관 A코트"></label>
+    <button class="btn">저장</button>
+  </form>
+</section>
+
+{% if m.ready %}
+<section class="panel">
+  <h2 class="panel-title">경기 결과</h2>
+  <form method="post" action="{{ url_for('admin.match_result', match_id=m.id) }}" class="form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+
+    {% if m.sport == 'badminton' %}
+      <p class="hint">{{ rule_text }}. 치르지 않은 게임은 비워 두세요.</p>
+      <table class="score-input">
+        <thead><tr><th></th>{% for i in range(1, max_games + 1) %}<th>{{ i }}게임</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for side, p in [(1, m.p1), (2, m.p2)] %}
+          <tr><th class="l">{{ p.name }}</th>
+          {% for i in range(1, max_games + 1) %}
+            {% set g = m.games[i - 1] if m.games|length >= i else none %}
+            <td><input name="g{{ i }}_{{ side }}" inputmode="numeric" maxlength="2"
+                       value="{{ (g.score1 if side == 1 else g.score2) if g else '' }}" aria-label="{{ p.name }} {{ i }}게임"></td>
+          {% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="futsal-input">
+        <label>{{ m.p1.name }}<input name="score1" inputmode="numeric" value="{{ m.score1 if m.score1 is not none else '' }}"></label>
+        <span class="colon">:</span>
+        <label>{{ m.p2.name }}<input name="score2" inputmode="numeric" value="{{ m.score2 if m.score2 is not none else '' }}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="extra_time" value="1" {{ 'checked' if m.extra_time }}> 연장전까지 진행</label>
+      <fieldset class="pk">
+        <legend>승부차기 <small>(동점일 때만 입력)</small></legend>
+        <div class="futsal-input small">
+          <label>{{ m.p1.name }}<input name="pk1" inputmode="numeric" value="{{ m.pk1 if m.pk1 is not none else '' }}"></label>
+          <span class="colon">:</span>
+          <label>{{ m.p2.name }}<input name="pk2" inputmode="numeric" value="{{ m.pk2 if m.pk2 is not none else '' }}"></label>
+        </div>
+      </fieldset>
+    {% endif %}
+
+    <fieldset>
+      <legend>기권</legend>
+      <label class="check"><input type="radio" name="walkover" value="" {{ 'checked' if not m.walkover }}> 정상 경기</label>
+      <label class="check"><input type="radio" name="walkover" value="1" {{ 'checked' if m.walkover and m.winner_side == 1 }}> {{ m.p1.name }} 기권승</label>
+      <label class="check"><input type="radio" name="walkover" value="2" {{ 'checked' if m.walkover and m.winner_side == 2 }}> {{ m.p2.name }} 기권승</label>
+    </fieldset>
+    <label>비고 <small>(선택, 공개 화면에 표시)</small><input name="note" value="{{ m.note }}" placeholder="예: 부상으로 3게임 기권"></label>
+    <button class="btn primary">결과 저장</button>
+  </form>
+
+  {% if m.status == 'completed' %}
+  <form method="post" action="{{ url_for('admin.match_reset', match_id=m.id) }}" class="reset-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button class="btn small danger" onclick="return confirm('이 경기 결과{{ '와 득점·카드 기록' if m.sport == 'futsal' }}을 모두 지울까요? 다음 라운드 대진에서도 빠집니다.')">결과 초기화</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if m.sport == 'futsal' %}
+<section class="panel" id="events">
+  <h2 class="panel-title">득점 · 카드 기록 <small>(선택)</small></h2>
+  {% if goal_warning %}<p class="flash flash-error">{{ goal_warning }}</p>{% endif %}
+  {% if not players1 or not players2 %}
+    <p class="hint">득점자를 기록하려면 먼저 선수 명단을 등록하세요:
+      {% if not players1 %}<a href="{{ url_for('admin.team', team_id=m.p1_id) }}">{{ m.p1.name }}</a>{% endif %}
+      {% if not players2 %}<a href="{{ url_for('admin.team', team_id=m.p2_id) }}">{{ m.p2.name }}</a>{% endif %}</p>
+  {% endif %}
+
+  {% if goals or cards %}
+  <table class="stats">
+    <thead><tr><th>분</th><th class="l">팀</th><th class="l">기록</th><th></th></tr></thead>
+    <tbody>
+    {% for g in goals %}
+      <tr><td>{{ g.minute if g.minute is not none else '-' }}</td>
+        <td class="l">{{ m.p1.name if g.participant_id == m.p1_id else m.p2.name }}</td>
+        <td class="l">⚽ {{ g.scorer_name or '득점자 미상' }}{% if g.own_goal %} (자책골){% endif %}{% if g.assist_name %} · 도움 {{ g.assist_name }}{% endif %}</td>
+        <td><form method="post" action="{{ url_for('admin.delete_match_event', kind='goal', item_id=g.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn small ghost">삭제</button></form></td></tr>
+    {% endfor %}
+    {% for c in cards %}
+      <tr><td>{{ c.minute if c.minute is not none else '-' }}</td>
+        <td class="l">{{ m.p1.name if c.participant_id == m.p1_id else m.p2.name }}</td>
+        <td class="l"><span class="{{ 'card-y' if c.color == 'yellow' else 'card-r' }}"></span>{{ c.player_name or '-' }} {{ '경고' if c.color == 'yellow' else '퇴장' }}</td>
+        <td><form method="post" action="{{ url_for('admin.delete_match_event', kind='card', item_id=c.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn small ghost">삭제</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% macro player_options(empty) %}
+    <option value="">{{ empty }}</option>
+    <optgroup label="{{ m.p1.name }}">{% for p in players1 %}<option value="{{ p.id }}">{{ p.number ~ ' ' if p.number }}{{ p.name }}</option>{% endfor %}</optgroup>
+    <optgroup label="{{ m.p2.name }}">{% for p in players2 %}<option value="{{ p.id }}">{{ p.number ~ ' ' if p.number }}{{ p.name }}</option>{% endfor %}</optgroup>
+  {% endmacro %}
+
+  <h3>득점 추가</h3>
+  <form method="post" action="{{ url_for('admin.add_goal', match_id=m.id) }}" class="form inline">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>득점 팀<select name="team" required>
+      <option value="{{ m.p1_id }}">{{ m.p1.name }}</option><option value="{{ m.p2_id }}">{{ m.p2.name }}</option></select></label>
+    <label>득점자<select name="scorer">{{ player_options('미상') }}</select></label>
+    <label>도움<select name="assist">{{ player_options('없음') }}</select></label>
+    <label>분<input name="minute" inputmode="numeric" size="3" placeholder="예: 12"></label>
+    <label class="check"><input type="checkbox" name="own_goal" value="1"> 자책골</label>
+    <button class="btn">추가</button>
+  </form>
+
+  <h3>카드 추가</h3>
+  <form method="post" action="{{ url_for('admin.add_card', match_id=m.id) }}" class="form inline">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>선수<select name="player" required>{{ player_options('선택') }}</select></label>
+    <label>종류<select name="color"><option value="yellow">경고(옐로)</option><option value="red">퇴장(레드)</option></select></label>
+    <label>분<input name="minute" inputmode="numeric" size="3"></label>
+    <button class="btn">추가</button>
+  </form>
+</section>
+{% endif %}
+{% else %}
+<section class="panel"><p class="empty">앞 경기 결과가 나와 양쪽 참가자가 정해지면 결과를 입력할 수 있습니다.</p></section>
+{% endif %}
+{% endblock %}
