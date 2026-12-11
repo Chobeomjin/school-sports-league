@@ -47,9 +47,9 @@ def _play_futsal(db, rng, event_id, rnd, count, draw_first=False):
     rows = db.execute('''SELECT * FROM match WHERE event_id = ? AND round = ? AND status = 'scheduled'
                          ORDER BY scheduled_at, position LIMIT ?''', (event_id, rnd, count)).fetchall()
     for i, m in enumerate(rows):
-        if draw_first and i == 0:
+        if draw_first and i == 0:  # 리그전 무승부
             s1 = s2 = 2
-            league.save_futsal_result(db, m['id'], s1, s2, extra_time=True, pk1=4, pk2=3)
+            league.save_futsal_result(db, m['id'], s1, s2)
         else:
             s1, s2 = rng.randint(0, 5), rng.randint(0, 5)
             if s1 == s2:
@@ -81,7 +81,8 @@ def load_demo(db):
         db.commit()
         league.generate_bracket(db, event_id, randomize=True)
 
-    league.add_participants(db, 3, '\n'.join(TEAMS))
+    league.add_participants(db, 3, '\n'.join(TEAMS[:4]))
+    league.set_format(db, 3, 'league')
     used = set()
     for team in db.execute('SELECT id FROM participant WHERE event_id = 3').fetchall():
         lines = []
@@ -93,7 +94,7 @@ def load_demo(db):
                     break
             lines.append(f'{number} {name}')
         league.add_players(db, team['id'], '\n'.join(lines))
-    league.generate_bracket(db, 3, randomize=True, third_place=True)
+    league.generate_league(db, 3, legs=1, randomize=True)
 
     gym = ['체육관 A코트', '체육관 B코트']
     _set_times(db, 1, {
@@ -114,14 +115,13 @@ def load_demo(db):
     })
     field = '운동장 풋살장'
     _set_times(db, 3, {
-        (1, 0): [(f'2026-11-{d}T12:40', field) for d in (17, 18, 19, 20)],
-        (2, 0): [('2026-11-24T12:40', field), ('2026-11-26T12:40', field)],
-        (3, 1): [('2026-12-01T12:40', field)],
-        (3, 0): [('2026-12-03T12:40', field)],
+        (1, 0): [('2026-12-07T12:40', field), ('2026-12-08T12:40', field)],
+        (2, 0): [('2026-12-10T12:40', field), ('2026-12-11T12:40', field)],
+        (3, 0): [('2026-12-14T12:40', field), ('2026-12-15T12:40', field)],
     })
 
     _play_badminton(db, rng, 1, 1, 4)
     _play_badminton(db, rng, 1, 2, 2)
     _play_badminton(db, rng, 2, 1, 4)
-    _play_futsal(db, rng, 3, 1, 4, draw_first=True)
+    _play_futsal(db, rng, 3, 1, 2, draw_first=True)
     _play_futsal(db, rng, 3, 2, 1)

@@ -14,6 +14,11 @@ class LeagueError(Exception):
 
 SPORT_NAMES = {'badminton': '배드민턴', 'futsal': '풋살'}
 SPORT_ICONS = {'badminton': '🏸', 'futsal': '⚽'}
+FORMAT_NAMES = {'knockout': '토너먼트', 'league': '리그전'}
+
+
+def is_league(ev):
+    return ev['format'] == 'league'
 
 
 # ───────────────────────── 공통 도우미 ─────────────────────────
@@ -202,9 +207,70 @@ def list_players(db, team_id):
                       (team_id,)).fetchall()
 
 
+# ───────────────────────── 경기 방식 ─────────────────────────
+
+def set_format(db, event_id, fmt):
+    if fmt not in FORMAT_NAMES:
+        raise LeagueError('경기 방식을 선택하세요.')
+    if _bracket_exists(db, event_id):
+        raise LeagueError('이미 대진표(일정)가 만들어져 있습니다. 방식을 바꾸려면 먼저 삭제하세요.')
+    db.execute('UPDATE event SET format = ? WHERE id = ?', (fmt, event_id))
+    db.commit()
+
+
+def round_robin(ids):
+    """리그전 일정(서클 방식). 라운드마다 모든 팀이 한 경기씩 하고, 홀수면 한 팀씩 쉽니다."""
+    teams = list(ids)
+    if len(teams) % 2:
+        teams.append(None)  # 쉬는 팀
+    n = len(teams)
+    rounds = []
+    for r in range(n - 1):
+        pairs = []
+        for i in range(n // 2):
+            a, b = teams[i], teams[n - 1 - i]
+            if a is None or b is None:
+                continue
+            pairs.append((b, a) if i == 0 and r % 2 else (a, b))
+        rounds.append(pairs)
+        teams = [teams[0], teams[-1]] + teams[1:-1]
+    return rounds
+
+
+def generate_league(db, event_id, legs=1, randomize=True):
+    ev = get_event(db, event_id)
+    if not is_league(ev):
+        raise LeagueError('리그전 방식에서만 리그 일정을 만들 수 있습니다.')
+    if legs not in (1, 2):
+        raise LeagueError('맞대결 횟수를 선택하세요.')
+    if db.execute("SELECT 1 FROM match WHERE event_id = ? AND status = 'completed' LIMIT 1",
+                  (event_id,)).fetchone():
+        raise LeagueError('결과가 입력된 경기가 있어 일정을 다시 만들 수 없습니다.')
+    ids = [r['id'] for r in db.execute('SELECT id FROM participant WHERE event_id = ? ORDER BY id', (event_id,))]
+    if len(ids) < 2:
+        raise LeagueError('참가자가 2명(팀) 이상이어야 일정을 만들 수 있습니다.')
+    if randomize:
+        random.shuffle(ids)
+    rounds = round_robin(ids)
+    if legs == 2:
+        rounds += [[(b, a) for a, b in pairs] for pairs in rounds]
+    db.execute('DELETE FROM match WHERE event_id = ?', (event_id,))
+    count = 0
+    for rnd, pairs in enumerate(rounds, 1):
+        for pos, (a, b) in enumerate(pairs):
+            db.execute('INSERT INTO match (event_id, round, position, p1_id, p2_id) VALUES (?, ?, ?, ?, ?)',
+                       (event_id, rnd, pos, a, b))
+            count += 1
+    db.execute('UPDATE event SET legs = ?, third_place = 0 WHERE id = ?', (legs, event_id))
+    db.commit()
+    return len(rounds), count
+
+
 # ───────────────────────── 대진표 ─────────────────────────
 
 def generate_bracket(db, event_id, randomize=True, third_place=False):
+    if is_league(get_event(db, event_id)):
+        raise LeagueError('리그전 방식에서는 대진표 대신 리그 일정을 만듭니다.')
     if db.execute("SELECT 1 FROM match WHERE event_id = ? AND status = 'completed' LIMIT 1",
                   (event_id,)).fetchone():
         raise LeagueError('결과가 입력된 경기가 있어 대진표를 다시 만들 수 없습니다.')
@@ -253,7 +319,7 @@ def generate_bracket(db, event_id, randomize=True, third_place=False):
 def delete_bracket(db, event_id):
     if db.execute("SELECT 1 FROM match WHERE event_id = ? AND status = 'completed' LIMIT 1",
                   (event_id,)).fetchone():
-        raise LeagueError('결과가 입력된 경기가 있어 대진표를 삭제할 수 없습니다. 결과를 먼저 초기화하세요.')
+        raise LeagueError('결과가 입력된 경기가 있어 삭제할 수 없습니다. 결과를 먼저 초기화하세요.')
     db.execute('DELETE FROM match WHERE event_id = ?', (event_id,))
     db.execute('UPDATE event SET third_place = 0 WHERE id = ?', (event_id,))
     db.commit()
@@ -263,6 +329,8 @@ def _downstream(db, m):
     """이 경기의 승자(또는 패자)가 들어갈 다음 경기들: [(경기, 칸, 'winner'|'loser')]"""
     if m['is_third_place']:
         return []
+    if is_league(get_event(db, m['event_id'])):
+        return []  # 리그전은 다음 경기로 올라가는 구조가 없음
     out = []
     total = total_rounds(db, m['event_id'])
     col = 'p1_id' if m['position'] % 2 == 0 else 'p2_id'
@@ -328,7 +396,12 @@ def load_matches(db, where='1 = 1', params=(), order=DEFAULT_ORDER, limit=None):
         m['p2'] = parts.get(r['p2_id'])
         total = totals.get(r['event_id'], 0)
         m['total_rounds'] = total
-        m['round_label'] = '3·4위전' if r['is_third_place'] else round_name(total, r['round'])
+        if m['event']['format'] == 'league':
+            m['round_label'] = f"{r['round']}라운드"
+        elif r['is_third_place']:
+            m['round_label'] = '3·4위전'
+        else:
+            m['round_label'] = round_name(total, r['round'])
         m['games'] = games.get(r['id'], [])
         m['g1'] = sum(1 for g in m['games'] if g['score1'] > g['score2'])
         m['g2'] = len(m['games']) - m['g1']
@@ -369,6 +442,16 @@ def bracket(db, event_id):
 
 
 def event_status(db, ev):
+    if is_league(ev):
+        if not _bracket_exists(db, ev['id']):
+            return {'text': '리그 일정 준비 중', 'champion': None}
+        pending = db.execute("SELECT MIN(round) FROM match WHERE event_id = ? AND status = 'scheduled'",
+                             (ev['id'],)).fetchone()[0]
+        if pending:
+            return {'text': f'{pending}라운드 진행 중', 'champion': None}
+        table = league_table(db, ev)
+        champion = table[0]['p'] if table and table[0]['label'] == '우승' else None
+        return {'text': '리그 종료', 'champion': champion}
     total = total_rounds(db, ev['id'])
     if not total:
         return {'text': '대진표 준비 중', 'champion': None}
@@ -422,11 +505,16 @@ def decide_badminton(games, points=21, cap=30, to_win=2):
     return 1 if w1 == to_win else 2
 
 
-def decide_futsal(s1, s2, pk1, pk2):
+def decide_futsal(s1, s2, pk1, pk2, allow_draw=False):
+    """승자 쪽 (1 또는 2). 리그전(allow_draw)에서 비기면 0."""
     if s1 is None or s2 is None:
         raise LeagueError('양 팀 득점을 모두 입력하세요.')
     if s1 < 0 or s2 < 0:
         raise LeagueError('득점은 0 이상이어야 합니다.')
+    if s1 == s2 and allow_draw:
+        if pk1 is not None or pk2 is not None:
+            raise LeagueError('리그전은 승부차기 없이 무승부로 기록합니다. 승부차기 칸을 비워 두세요.')
+        return 0
     if s1 == s2:
         if pk1 is None or pk2 is None:
             raise LeagueError('토너먼트는 무승부가 없습니다. 동점이면 승부차기 점수를 입력하세요.')
@@ -477,11 +565,14 @@ def save_badminton_result(db, match_id, games, walkover_side=None, note=''):
 def save_futsal_result(db, match_id, s1, s2, extra_time=False, pk1=None, pk2=None,
                        walkover_side=None, note=''):
     m = _playable(db, match_id)
+    league_mode = is_league(get_event(db, m['event_id']))
     if walkover_side in (1, 2):
         side, s1, s2, extra_time, pk1, pk2 = walkover_side, None, None, False, None, None
     else:
-        side = decide_futsal(s1, s2, pk1, pk2)
-    winner = m['p1_id'] if side == 1 else m['p2_id']
+        side = decide_futsal(s1, s2, pk1, pk2, allow_draw=league_mode)
+    if league_mode:
+        extra_time = False
+    winner = {1: m['p1_id'], 2: m['p2_id']}.get(side)  # 무승부면 None
     _finish(db, m, winner, walkover_side in (1, 2), note, s1, s2, extra_time, pk1, pk2)
     db.commit()
 
@@ -577,8 +668,11 @@ def match_events(db, match_id):
 
 def standings(db, event_id):
     """참가자별 성적. 토너먼트라 승점 대신 '도달 라운드'로 순서를 매기고,
-    같은 단계에서는 득실차(풋살: 골, 배드민턴: 게임)로 정렬합니다."""
+    같은 단계에서는 득실차(풋살: 골, 배드민턴: 게임)로 정렬합니다.
+    리그전이면 league_table()의 순위표를 돌려줍니다."""
     ev = get_event(db, event_id)
+    if is_league(ev):
+        return league_table(db, ev)
     futsal = ev['sport'] == 'futsal'
     total = total_rounds(db, event_id)
     rows = {}
@@ -652,6 +746,119 @@ def standings(db, event_id):
 
     result.sort(key=key)
     return result
+
+
+LEAGUE_RULE_TEXT = {
+    'futsal': '승점(승 3 · 무 1 · 패 0) → 득실차 → 다득점 → 승자승 순',
+    'badminton': '승수 → 게임 득실 → 점수 득실 → 승자승 순',
+}
+
+
+def league_table(db, ev):
+    """리그전 순위표. 풋살은 승점, 배드민턴은 승수로 순위를 매깁니다.
+    앞 기준이 모두 같은 팀끼리는 그 팀들 사이의 맞대결 성적(승자승)으로 가립니다."""
+    futsal = ev['sport'] == 'futsal'
+    rows = {}
+    for p in db.execute('SELECT * FROM participant WHERE event_id = ? ORDER BY id', (ev['id'],)):
+        rows[p['id']] = {'p': dict(p), 'played': 0, 'w': 0, 'd': 0, 'l': 0, 'pts': 0, 'f': 0, 'a': 0,
+                         'gw': 0, 'gl': 0, 'h2h': defaultdict(int), 'form': []}
+    matches = load_matches(db, 'event_id = ?', (ev['id'],), order='round, position')
+    done = 0
+    for m in matches:
+        if m['status'] != 'completed':
+            continue
+        done += 1
+        a, b = rows.get(m['p1_id']), rows.get(m['p2_id'])
+        if a is None or b is None:
+            continue
+        a['played'] += 1
+        b['played'] += 1
+        if m['winner_side'] == 0:  # 무승부 (풋살 리그전만)
+            a['d'] += 1; b['d'] += 1
+            a['pts'] += 1; b['pts'] += 1
+            a['h2h'][m['p2_id']] += 1; b['h2h'][m['p1_id']] += 1
+            a['form'].append('D'); b['form'].append('D')
+        else:
+            win, lose = (a, b) if m['winner_side'] == 1 else (b, a)
+            win_id, lose_id = (m['p1_id'], m['p2_id']) if m['winner_side'] == 1 else (m['p2_id'], m['p1_id'])
+            win['w'] += 1; lose['l'] += 1
+            win['pts'] += 3 if futsal else 1
+            win['h2h'][lose_id] += 3 if futsal else 1
+            win['form'].append('W'); lose['form'].append('L')
+        if not m['walkover']:
+            if futsal:
+                a['f'] += m['score1']; a['a'] += m['score2']
+                b['f'] += m['score2']; b['a'] += m['score1']
+            else:
+                a['gw'] += m['g1']; a['gl'] += m['g2']
+                b['gw'] += m['g2']; b['gl'] += m['g1']
+                for g in m['games']:
+                    a['f'] += g['score1']; a['a'] += g['score2']
+                    b['f'] += g['score2']; b['a'] += g['score1']
+
+    for r in rows.values():
+        r['diff'] = r['f'] - r['a']
+        r['gdiff'] = r['gw'] - r['gl']
+        r['form'] = r['form'][-5:]
+
+    def main_key(r):
+        if futsal:
+            return (-r['pts'], -r['diff'], -r['f'])
+        return (-r['w'], -r['gdiff'], -r['diff'])
+
+    ordered = sorted(rows.values(), key=lambda r: (main_key(r), r['p']['name']))
+    result, i = [], 0
+    while i < len(ordered):  # 앞 기준이 같은 묶음은 승자승으로 다시 정렬
+        group = [r for r in ordered[i:] if main_key(r) == main_key(ordered[i])]
+        ids = [r['p']['id'] for r in group]
+        for r in group:
+            r['h2h_pts'] = sum(r['h2h'][o] for o in ids if o != r['p']['id'])
+        group.sort(key=lambda r: (-r['h2h_pts'], r['p']['name']))
+        result.extend(group)
+        i += len(group)
+
+    complete = bool(matches) and done == len(matches)
+    for idx, r in enumerate(result):
+        prev = result[idx - 1] if idx else None
+        same = prev and main_key(prev) == main_key(r) and prev['h2h_pts'] == r['h2h_pts']
+        r['rank'] = prev['rank'] if same else idx + 1
+    firsts = sum(1 for r in result if r['rank'] == 1)
+    for r in result:
+        r['label'] = ''
+        if complete and r['rank'] == 1:
+            r['label'] = '우승' if firsts == 1 else '공동 1위'
+        r['alive'] = True
+        r['place'] = r['rank'] if complete else None
+        del r['h2h']
+    return result
+
+
+def league_progress(db, event_id):
+    row = db.execute("SELECT COUNT(*), SUM(status = 'completed') FROM match WHERE event_id = ?",
+                     (event_id,)).fetchone()
+    return {'total': row[0], 'done': row[1] or 0}
+
+
+def league_grid(db, ev, order):
+    """맞대결 표: cells[(행 팀, 열 팀)] = [{'text', 'res', 'id'}, ...] (행 팀 기준 결과)"""
+    cells = defaultdict(list)
+    for m in load_matches(db, 'event_id = ?', (ev['id'],), order='round, position'):
+        for me, other, side in ((m['p1_id'], m['p2_id'], 1), (m['p2_id'], m['p1_id'], 2)):
+            if m['status'] != 'completed':
+                cell = {'text': '예정', 'res': '', 'id': m['id']}
+            else:
+                res = 'D' if m['winner_side'] == 0 else ('W' if m['winner_side'] == side else 'L')
+                if m['walkover']:
+                    text = '기권승' if res == 'W' else '기권패'
+                elif ev['sport'] == 'futsal':
+                    s = (m['score1'], m['score2']) if side == 1 else (m['score2'], m['score1'])
+                    text = f'{s[0]}:{s[1]}'
+                else:
+                    s = (m['g1'], m['g2']) if side == 1 else (m['g2'], m['g1'])
+                    text = f'{s[0]}:{s[1]}'
+                cell = {'text': text, 'res': res, 'id': m['id']}
+            cells[(me, other)].append(cell)
+    return cells
 
 
 def scorers(db, event_id):

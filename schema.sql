@@ -22,6 +22,9 @@ CREATE TABLE event (
   name            TEXT NOT NULL,
   short_name      TEXT NOT NULL,
   sort_order      INTEGER NOT NULL DEFAULT 0,
+  format          TEXT NOT NULL DEFAULT 'knockout'
+                  CHECK (format IN ('knockout', 'league')),  -- 토너먼트 / 리그전
+  legs            INTEGER NOT NULL DEFAULT 1,   -- 리그전: 각 팀과 몇 번씩 만나는지
   third_place     INTEGER NOT NULL DEFAULT 0,   -- 3·4위전 여부
   -- 배드민턴 경기 규칙 (풋살은 사용 안 함)
   points_per_game INTEGER NOT NULL DEFAULT 21,  -- 한 게임 목표 점수
@@ -46,7 +49,8 @@ CREATE TABLE player (
   number         INTEGER
 );
 
--- 토너먼트 경기. round 1이 첫 라운드, 가장 큰 round가 결승.
+-- 경기. 토너먼트는 round 1이 첫 라운드이고 가장 큰 round가 결승.
+-- 리그전은 round가 '몇 라운드(경기일차)'를 뜻함.
 CREATE TABLE match (
   id             INTEGER PRIMARY KEY,
   event_id       INTEGER NOT NULL REFERENCES event(id) ON DELETE CASCADE,

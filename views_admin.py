@@ -113,9 +113,12 @@ def event(event_id):
                if m['status'] != 'bye']
     n = len(parts)
     size = league.next_pow2(n) if n >= 2 else 0
+    league_rounds = (n - 1 if n % 2 == 0 else n) if n >= 2 else 0
     return render_template('admin/event.html', ev=ev, parts=parts, matches=matches,
                            has_bracket=league._bracket_exists(db, event_id),
                            size=size, byes=size - n if size else 0,
+                           league_mode=league.is_league(ev), league_rounds=league_rounds,
+                           league_games=n * (n - 1) // 2,
                            rule_text=league.badminton_rule_text(ev))
 
 
@@ -159,10 +162,25 @@ def delete_participant(pid):
     return redirect(url_for('admin.event', event_id=event_id))
 
 
+@bp.route('/event/<int:event_id>/format', methods=['POST'])
+@handle_errors
+def event_format(event_id):
+    _event_or_404(event_id)
+    fmt = request.form.get('format')
+    league.set_format(get_db(), event_id, fmt)
+    flash(f'경기 방식을 {league.FORMAT_NAMES[fmt]}(으)로 정했습니다.', 'ok')
+    return redirect(url_for('admin.event', event_id=event_id) + '#format')
+
+
 @bp.route('/event/<int:event_id>/bracket', methods=['POST'])
 @handle_errors
 def generate_bracket(event_id):
-    _event_or_404(event_id)
+    ev = _event_or_404(event_id)
+    if league.is_league(ev):
+        rounds, count = league.generate_league(get_db(), event_id, legs=to_int(request.form.get('legs')) or 1,
+                                               randomize=bool(request.form.get('randomize')))
+        flash(f'리그 일정을 만들었습니다. ({rounds}라운드, 총 {count}경기) 이제 경기별 일시와 장소를 입력하세요.', 'ok')
+        return redirect(url_for('admin.event', event_id=event_id) + '#schedule')
     size, n = league.generate_bracket(get_db(), event_id,
                                       randomize=bool(request.form.get('randomize')),
                                       third_place=bool(request.form.get('third_place')))
@@ -177,7 +195,7 @@ def generate_bracket(event_id):
 def delete_bracket(event_id):
     _event_or_404(event_id)
     league.delete_bracket(get_db(), event_id)
-    flash('대진표를 삭제했습니다.', 'ok')
+    flash('대진표(일정)를 삭제했습니다.', 'ok')
     return redirect(url_for('admin.event', event_id=event_id))
 
 
@@ -299,7 +317,9 @@ def match_result(match_id):
         league.save_futsal_result(db, match_id, to_int(f.get('score1'), '득점'), to_int(f.get('score2'), '득점'),
                                   bool(f.get('extra_time')), to_int(f.get('pk1'), '승부차기'),
                                   to_int(f.get('pk2'), '승부차기'), walkover, note)
-    flash('결과를 저장했습니다. 대진표에 승자가 반영되었습니다.', 'ok')
+    ev = league.get_event(db, m['event_id'])
+    flash('결과를 저장했습니다. ' + ('순위표에 반영되었습니다.' if league.is_league(ev)
+                                   else '대진표에 승자가 반영되었습니다.'), 'ok')
     return redirect(url_for('admin.match', match_id=match_id))
 
 

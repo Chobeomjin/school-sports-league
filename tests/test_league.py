@@ -112,5 +112,74 @@ class TournamentTests(unittest.TestCase):
         self.assertEqual((pk_winner['w'], pk_winner['d'], pk_winner['l']), (0, 1, 1))
 
 
+class LeagueFormatTests(unittest.TestCase):
+    def setUp(self):
+        self.ctx = app.app_context()
+        self.ctx.push()
+        init_db()
+        self.db = get_db()
+
+    def tearDown(self):
+        self.ctx.pop()
+
+    def _setup(self, n, legs=1):
+        league.add_participants(self.db, 3, '\n'.join(f'팀{i}' for i in range(1, n + 1)))
+        league.set_format(self.db, 3, 'league')
+        return league.generate_league(self.db, 3, legs=legs, randomize=False)
+
+    def _pairs(self):
+        rows = self.db.execute('SELECT round, p1_id, p2_id FROM match WHERE event_id = 3').fetchall()
+        return rows
+
+    def test_four_teams_round_robin(self):
+        self.assertEqual(self._setup(4), (3, 6))
+        rows = self._pairs()
+        self.assertEqual(len({frozenset((r['p1_id'], r['p2_id'])) for r in rows}), 6)  # 모든 조합 1번씩
+        for rnd in (1, 2, 3):  # 라운드마다 모든 팀이 정확히 한 경기
+            teams = [t for r in rows if r['round'] == rnd for t in (r['p1_id'], r['p2_id'])]
+            self.assertEqual(sorted(teams), [1, 2, 3, 4])
+
+    def test_odd_teams_and_double(self):
+        self.assertEqual(self._setup(5), (5, 10))
+        league.delete_bracket(self.db, 3)
+        self.assertEqual(league.generate_league(self.db, 3, legs=2, randomize=False), (10, 20))
+
+    def test_format_locked_after_schedule(self):
+        self._setup(4)
+        with self.assertRaises(LeagueError):
+            league.set_format(self.db, 3, 'knockout')
+        with self.assertRaises(LeagueError):
+            league.generate_bracket(self.db, 3)
+
+    def test_draw_and_table(self):
+        self._setup(4)
+        ms = {frozenset((r['p1_id'], r['p2_id'])): r['id']
+              for r in self.db.execute('SELECT id, p1_id, p2_id FROM match WHERE event_id = 3')}
+
+        def play(a, b, sa, sb):
+            mid = ms[frozenset((a, b))]
+            m = self.db.execute('SELECT p1_id FROM match WHERE id = ?', (mid,)).fetchone()
+            s1, s2 = (sa, sb) if m['p1_id'] == a else (sb, sa)
+            league.save_futsal_result(self.db, mid, s1, s2)
+
+        with self.assertRaises(LeagueError):  # 리그전에 승부차기는 없음
+            league.save_futsal_result(self.db, ms[frozenset((1, 2))], 1, 1, pk1=3, pk2=2)
+        play(1, 2, 1, 1)   # 무승부
+        play(3, 4, 2, 0)
+        play(1, 3, 3, 0)
+        play(2, 4, 2, 1)
+        play(1, 4, 0, 1)
+        play(2, 3, 1, 0)
+        # 팀1: 무·승·패 4점 득4 실2 / 팀2: 무·승·승 7점 / 팀3: 승·패·패 3점 / 팀4: 패·패·승 3점
+        table = league.standings(self.db, 3)
+        self.assertEqual([r['p']['name'] for r in table][:2], ['팀2', '팀1'])
+        self.assertEqual((table[0]['pts'], table[0]['w'], table[0]['d']), (7, 2, 1))
+        self.assertEqual(table[0]['label'], '우승')
+        # 팀3(득2 실4, -2)과 팀4(득2 실4, -2): 승점·득실·다득점 같음 → 승자승(팀3이 2:0 승)
+        self.assertEqual([r['p']['name'] for r in table][2:], ['팀3', '팀4'])
+        self.assertEqual([r['rank'] for r in table], [1, 2, 3, 4])
+        self.assertEqual(league.event_status(self.db, league.get_event(self.db, 3))['champion']['name'], '팀2')
+
+
 if __name__ == '__main__':
     unittest.main()

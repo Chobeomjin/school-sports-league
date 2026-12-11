@@ -4,7 +4,7 @@
 {% block content %}
 <div class="event-head sport-{{ ev.sport }}">
   <div>
-    <p class="eyebrow">{{ SPORT_ICONS[ev.sport] }} {{ SPORT_NAMES[ev.sport] }} · 토너먼트</p>
+    <p class="eyebrow">{{ SPORT_ICONS[ev.sport] }} {{ SPORT_NAMES[ev.sport] }} · {{ '리그전' if league_mode else '토너먼트' }}</p>
     <h1>{{ ev.short_name }}</h1>
     {% if rule_text %}<p class="rule">{{ rule_text }}</p>{% endif %}
   </div>
@@ -15,13 +15,87 @@
 </div>
 
 <nav class="subtabs">
+  {% if league_mode %}
+  <a href="{{ url_for('public.event', event_id=ev.id) }}" class="{{ 'on' if tab == 'table' }}">순위표</a>
+  <a href="{{ url_for('public.event', event_id=ev.id, tab='matches') }}" class="{{ 'on' if tab == 'matches' }}">경기 일정·결과</a>
+  {% if ev.sport == 'futsal' %}
+  <a href="{{ url_for('public.event', event_id=ev.id, tab='stats') }}" class="{{ 'on' if tab == 'stats' }}">개인 기록</a>
+  {% endif %}
+  {% else %}
   <a href="{{ url_for('public.event', event_id=ev.id) }}" class="{{ 'on' if tab == 'bracket' }}">대진표</a>
   <a href="{{ url_for('public.event', event_id=ev.id, tab='matches') }}" class="{{ 'on' if tab == 'matches' }}">경기 일정·결과</a>
   <a href="{{ url_for('public.event', event_id=ev.id, tab='stats') }}" class="{{ 'on' if tab == 'stats' }}">
     {{ '팀 기록' if ev.sport == 'futsal' else '선수 기록' }}</a>
+  {% endif %}
 </nav>
 
-{% if tab == 'bracket' %}
+{% if tab == 'table' %}
+  {% if progress.total %}
+  <section class="panel">
+    <div class="panel-head">
+      <h2>순위표</h2>
+      <span class="muted">{{ progress.done }} / {{ progress.total }}경기 완료</span>
+    </div>
+    <div class="table-scroll">
+    <table class="stats league">
+      <thead>
+        {% if ev.sport == 'futsal' %}
+        <tr><th>순위</th><th class="l">팀</th><th>경기</th><th>승점</th><th>승</th><th>무</th><th>패</th>
+            <th>득점</th><th>실점</th><th>득실차</th><th>최근</th></tr>
+        {% else %}
+        <tr><th>순위</th><th class="l">선수</th><th>경기</th><th>승</th><th>패</th>
+            <th>게임<br><small>득-실</small></th><th>게임<br>득실</th><th>점수<br><small>득-실</small></th><th>점수<br>득실</th><th>최근</th></tr>
+        {% endif %}
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'top' if r.label }}">
+          <td><span class="rank-num {{ 'first' if r.rank == 1 and progress.done }}">{{ r.rank }}</span></td>
+          <td class="l"><b>{{ r.p.name }}</b>{% if r.p.affiliation %} <span class="aff">{{ r.p.affiliation }}</span>{% endif %}
+            {% if r.label %}<span class="result-chip gold">🏆 {{ r.label }}</span>{% endif %}</td>
+          <td>{{ r.played }}</td>
+          {% if ev.sport == 'futsal' %}
+            <td><b class="pts">{{ r.pts }}</b></td><td>{{ r.w }}</td><td>{{ r.d }}</td><td>{{ r.l }}</td>
+            <td>{{ r.f }}</td><td>{{ r.a }}</td>
+            <td class="{{ 'plus' if r.diff > 0 }} {{ 'minus' if r.diff < 0 }}">{{ '%+d'|format(r.diff) if r.diff else 0 }}</td>
+          {% else %}
+            <td><b class="pts">{{ r.w }}</b></td><td>{{ r.l }}</td><td>{{ r.gw }}-{{ r.gl }}</td>
+            <td class="{{ 'plus' if r.gdiff > 0 }} {{ 'minus' if r.gdiff < 0 }}">{{ '%+d'|format(r.gdiff) if r.gdiff else 0 }}</td>
+            <td>{{ r.f }}-{{ r.a }}</td>
+            <td class="{{ 'plus' if r.diff > 0 }} {{ 'minus' if r.diff < 0 }}">{{ '%+d'|format(r.diff) if r.diff else 0 }}</td>
+          {% endif %}
+          <td class="recent">{% for x in r.form %}<span class="f-{{ x }}">{{ {'W': '승', 'D': '무', 'L': '패'}[x] }}</span>{% else %}-{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="hint">순위 결정: {{ league_rule }}. 기권승은 승패{{ '·승점' if ev.sport == 'futsal' }}에만 반영되고 득실에는 넣지 않습니다.</p>
+  </section>
+
+  <section class="panel">
+    <h2 class="panel-title">맞대결 표</h2>
+    <div class="table-scroll">
+    <table class="grid">
+      <thead><tr><th></th>{% for c in rows %}<th>{{ c.p.name }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr><th class="l">{{ r.p.name }}</th>
+        {% for c in rows %}
+          {% if r.p.id == c.p.id %}<td class="self"></td>
+          {% else %}<td>{% for x in cells.get((r.p.id, c.p.id), []) %}<a class="g-{{ x.res or 'tbd' }}" href="{{ url_for('public.match', match_id=x.id) }}">{{ x.text }}</a>{% endfor %}</td>{% endif %}
+        {% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="hint">가로줄 팀 기준 결과입니다. 칸을 누르면 경기 기록을 볼 수 있습니다.</p>
+  </section>
+  {% else %}
+  <p class="empty">아직 리그 일정이 공개되지 않았습니다.</p>
+  {% endif %}
+
+{% elif tab == 'bracket' %}
   {% if rounds %}
   <div class="bracket-scroll">
     <div class="bracket">
@@ -68,10 +142,20 @@
   {% endif %}
 
 {% elif tab == 'matches' %}
-  {% for m in matches %}{{ ui.match_card(m, show_event=False, show_date=True) }}
-  {% else %}<p class="empty">아직 경기가 없습니다.</p>{% endfor %}
+  {% if league_mode %}
+    {% for grp in matches|groupby('round') %}
+    <section class="day">
+      <h2 class="day-title">{{ grp.grouper }}라운드</h2>
+      {% for m in grp.list %}{{ ui.match_card(m, show_event=False, show_date=True) }}{% endfor %}
+    </section>
+    {% else %}<p class="empty">아직 경기가 없습니다.</p>{% endfor %}
+  {% else %}
+    {% for m in matches %}{{ ui.match_card(m, show_event=False, show_date=True) }}
+    {% else %}<p class="empty">아직 경기가 없습니다.</p>{% endfor %}
+  {% endif %}
 
 {% else %}
+  {% if not league_mode %}
   <section class="panel">
     <h2 class="panel-title">{{ '팀 기록' if ev.sport == 'futsal' else '선수 기록' }}</h2>
     <div class="table-scroll">
@@ -112,6 +196,7 @@
       기권승은 승패에만 반영됩니다.
     </p>
   </section>
+  {% endif %}
 
   {% if ev.sport == 'futsal' %}
   <div class="two-col">

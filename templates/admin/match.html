@@ -48,6 +48,9 @@
         <span class="colon">:</span>
         <label>{{ m.p2.name }}<input name="score2" inputmode="numeric" value="{{ m.score2 if m.score2 is not none else '' }}"></label>
       </div>
+      {% if ev.format == 'league' %}
+      <p class="hint">리그전은 무승부가 가능합니다. 비긴 경기는 같은 점수를 그대로 입력하세요. (승부차기 없음)</p>
+      {% else %}
       <label class="check"><input type="checkbox" name="extra_time" value="1" {{ 'checked' if m.extra_time }}> 연장전까지 진행</label>
       <fieldset class="pk">
         <legend>승부차기 <small>(동점일 때만 입력)</small></legend>
@@ -57,6 +60,7 @@
           <label>{{ m.p2.name }}<input name="pk2" inputmode="numeric" value="{{ m.pk2 if m.pk2 is not none else '' }}"></label>
         </div>
       </fieldset>
+      {% endif %}
     {% endif %}
 
     <fieldset>
@@ -72,7 +76,7 @@
   {% if m.status == 'completed' %}
   <form method="post" action="{{ url_for('admin.match_reset', match_id=m.id) }}" class="reset-form">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <button class="btn small danger" onclick="return confirm('이 경기 결과{{ '와 득점·카드 기록' if m.sport == 'futsal' }}을 모두 지울까요? 다음 라운드 대진에서도 빠집니다.')">결과 초기화</button>
+    <button class="btn small danger" onclick="return confirm('이 경기 결과{{ '와 득점·카드 기록' if m.sport == 'futsal' }}을 모두 지울까요? {{ '순위표에서도 빠집니다.' if ev.format == 'league' else '다음 라운드 대진에서도 빠집니다.' }}')">결과 초기화</button>
   </form>
   {% endif %}
 </section>

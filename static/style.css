@@ -232,6 +232,30 @@ table.stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabu
 .result-chip.gold { background: #ffe9a3; color: #6b5200; }
 .result-chip.silver { background: #e6e9ee; color: #3d4757; }
 .result-chip.bronze { background: #f6dfcc; color: #7a4519; }
+.rank-num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; font-weight: 800; background: #eef1f5; color: var(--ink-2); }
+.rank-num.first { background: var(--accent); color: #fff; }
+.stats .pts { font-size: 16px; }
+.recent span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; font-size: 11px; font-weight: 800; color: #fff; margin: 0 1px; }
+.f-W { background: var(--accent); }
+.f-D { background: #9aa4b2; }
+.f-L { background: #e0656a; }
+table.grid { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.grid th, .grid td { border: 1px solid var(--line); padding: 8px 6px; text-align: center; white-space: nowrap; }
+.grid thead th { font-size: 12px; color: var(--ink-2); background: #f8f9fb; }
+.grid th.l { text-align: left; background: #f8f9fb; font-size: 13px; }
+.grid td.self { background: repeating-linear-gradient(45deg, #f3f5f8, #f3f5f8 6px, #e8ebf0 6px, #e8ebf0 12px); }
+.grid td a { display: block; font-weight: 800; padding: 2px 0; border-radius: 5px; }
+.grid td a + a { margin-top: 3px; }
+.g-W { background: var(--accent-soft); color: var(--accent-ink); }
+.g-D { background: #eef1f5; color: var(--ink-2); }
+.g-L { background: #fdecec; color: #b3262b; }
+.g-tbd { color: var(--ink-3); font-weight: 600 !important; font-size: 12px; }
+.format-pick { display: flex; gap: 10px; flex-wrap: wrap; }
+.format-pick label { flex: 1 1 220px; border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+.format-pick label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.format-pick input[type="radio"] { align-self: flex-start; width: auto; margin: 0 0 2px; padding: 0; }
+.format-pick b { display: block; font-size: 15px; color: var(--ink); }
+.format-pick span { font-weight: 400; color: var(--ink-2); }
 .card-y, .card-r { display: inline-block; width: 9px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .card-y { background: #f4c20d; }
 .card-r { background: var(--danger); }

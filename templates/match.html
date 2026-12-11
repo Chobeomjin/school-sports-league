@@ -2,7 +2,7 @@
 {% import '_macros.html' as ui with context %}
 {% block title %}{{ m.event.short_name }} {{ m.round_label }} - {% endblock %}
 {% block content %}
-<a class="back" href="{{ url_for('public.event', event_id=m.event_id) }}">← {{ m.event.name }} 대진표</a>
+<a class="back" href="{{ url_for('public.event', event_id=m.event_id) }}">← {{ m.event.name }} {{ '순위표' if m.event.format == 'league' else '대진표' }}</a>
 
 <section class="scoreboard sport-{{ m.sport }}">
   <div class="sb-meta">

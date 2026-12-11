@@ -49,15 +49,25 @@ def event(event_id):
     ev = league.get_event(db, event_id)
     if ev is None:
         abort(404)
-    tab = request.args.get('tab', 'bracket')
-    ctx = {'ev': ev, 'tab': tab, 'status': league.event_status(db, ev)}
+    league_mode = league.is_league(ev)
+    tab = request.args.get('tab', 'table' if league_mode else 'bracket')
+    ctx = {'ev': ev, 'tab': tab, 'status': league.event_status(db, ev), 'league_mode': league_mode}
     if tab == 'matches':
-        ctx['matches'] = [m for m in league.load_matches(db, 'event_id = ?', (event_id,))
-                          if m['status'] != 'bye']
+        ctx['matches'] = [m for m in league.load_matches(
+            db, 'event_id = ?', (event_id,),
+            order='round, scheduled_at IS NULL, scheduled_at, position' if league_mode else league.DEFAULT_ORDER)
+            if m['status'] != 'bye']
     elif tab == 'stats':
-        ctx['rows'] = league.standings(db, event_id)
+        if not league_mode:
+            ctx['rows'] = league.standings(db, event_id)
         if ev['sport'] == 'futsal':
             ctx['points'], ctx['cards'] = league.scorers(db, event_id)
+    elif league_mode:
+        ctx['tab'] = 'table'
+        ctx['rows'] = league.league_table(db, ev)
+        ctx['cells'] = league.league_grid(db, ev, ctx['rows'])
+        ctx['progress'] = league.league_progress(db, event_id)
+        ctx['league_rule'] = league.LEAGUE_RULE_TEXT[ev['sport']]
     else:
         ctx['tab'] = 'bracket'
         ctx['rounds'], ctx['third'], ctx['champion'] = league.bracket(db, event_id)
