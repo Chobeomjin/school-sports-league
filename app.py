@@ -64,6 +64,9 @@ def create_app():
             if not token or not secrets.compare_digest(token, request.form.get('_csrf', '')):
                 abort(400, '보안 토큰이 맞지 않습니다. 페이지를 새로고침한 뒤 다시 시도하세요.')
 
+    # 디자인 파일이 바뀌면 주소 끝 숫자가 바뀌어, 브라우저가 예전 파일을 쓰지 않고 새로 받습니다.
+    asset_version = int(os.path.getmtime(os.path.join(BASE_DIR, 'static', 'style.css')))
+
     @app.context_processor
     def inject_globals():
         db = dbmod.get_db()
@@ -74,6 +77,7 @@ def create_app():
             'SPORT_NAMES': league.SPORT_NAMES,
             'SPORT_ICONS': league.SPORT_ICONS,
             'is_admin': session.get('admin', False),
+            'asset_version': asset_version,
         }
 
     @app.errorhandler(404)
@@ -98,6 +102,11 @@ def create_app():
     def ktime(value):
         d = _parse(value)
         return d.strftime('%H:%M') if d else ''
+
+    @app.template_filter('kmd')
+    def kmd(value):
+        d = _parse(value)
+        return f'{d.month}.{d.day}({WEEKDAYS[d.weekday()]})' if d else ''
 
     @app.template_filter('kshort')
     def kshort(value):

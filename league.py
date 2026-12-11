@@ -845,7 +845,7 @@ def league_grid(db, ev, order):
     for m in load_matches(db, 'event_id = ?', (ev['id'],), order='round, position'):
         for me, other, side in ((m['p1_id'], m['p2_id'], 1), (m['p2_id'], m['p1_id'], 2)):
             if m['status'] != 'completed':
-                cell = {'text': '예정', 'res': '', 'id': m['id']}
+                cell = {'text': '예정', 'res': '', 'id': m['id'], 'when': m['scheduled_at']}
             else:
                 res = 'D' if m['winner_side'] == 0 else ('W' if m['winner_side'] == side else 'L')
                 if m['walkover']:

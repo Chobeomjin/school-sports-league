@@ -77,19 +77,45 @@
     <h2 class="panel-title">맞대결 표</h2>
     <div class="table-scroll">
     <table class="grid">
-      <thead><tr><th></th>{% for c in rows %}<th>{{ c.p.name }}</th>{% endfor %}</tr></thead>
+      <colgroup><col class="c-team">{% for c in rows %}<col>{% endfor %}</colgroup>
+      <thead>
+        <tr>
+          <th class="corner"><span>우리 팀 ↓</span><span>상대 팀 →</span></th>
+          {% for c in rows %}<th class="opp">{{ c.p.name }}</th>{% endfor %}
+        </tr>
+      </thead>
       <tbody>
       {% for r in rows %}
-        <tr><th class="l">{{ r.p.name }}</th>
-        {% for c in rows %}
-          {% if r.p.id == c.p.id %}<td class="self"></td>
-          {% else %}<td>{% for x in cells.get((r.p.id, c.p.id), []) %}<a class="g-{{ x.res or 'tbd' }}" href="{{ url_for('public.match', match_id=x.id) }}">{{ x.text }}</a>{% endfor %}</td>{% endif %}
-        {% endfor %}</tr>
+        <tr>
+          <th class="me"><span class="rank-num {{ 'first' if r.rank == 1 and progress.done }}">{{ r.rank }}</span><span class="nm">{{ r.p.name }}</span></th>
+          {% for c in rows %}
+            {% if r.p.id == c.p.id %}<td class="self"><span>—</span></td>
+            {% else %}
+            <td>
+              {% for x in cells.get((r.p.id, c.p.id), []) %}
+              <a class="gcell g-{{ x.res or 'tbd' }}" href="{{ url_for('public.match', match_id=x.id) }}">
+                {% if x.res %}
+                  <span class="gc-score">{{ x.text }}</span>
+                  <span class="gc-res">{{ {'W': '승', 'D': '무', 'L': '패'}[x.res] }}</span>
+                {% else %}
+                  <span class="gc-when">{{ x.when|kmd or '일정 미정' }}</span>
+                  <span class="gc-res">예정</span>
+                {% endif %}
+              </a>
+              {% endfor %}
+            </td>
+            {% endif %}
+          {% endfor %}
+        </tr>
       {% endfor %}
       </tbody>
     </table>
     </div>
-    <p class="hint">가로줄 팀 기준 결과입니다. 칸을 누르면 경기 기록을 볼 수 있습니다.</p>
+    <div class="grid-legend">
+      <span><i class="lg g-W"></i>승</span><span><i class="lg g-D"></i>무</span>
+      <span><i class="lg g-L"></i>패</span><span><i class="lg g-tbd"></i>예정</span>
+      <span class="muted">· 왼쪽 팀 기준 점수입니다. 칸을 누르면 경기 기록을 볼 수 있어요.</span>
+    </div>
   </section>
   {% else %}
   <p class="empty">아직 리그 일정이 공개되지 않았습니다.</p>
